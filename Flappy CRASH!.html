@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=no">
+    <title>Flappy CRASH!</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght=0,900;1,900&display=swap');
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #1a1a1a;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Montserrat', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        h1 {
+            position: absolute;
+            top: 25px;
+            font-size: 6vh;
+            font-weight: 900;
+            font-style: italic;
+            text-transform: uppercase;
+            letter-spacing: -3px;
+            margin: 0;
+            z-index: 10;
+            background: linear-gradient(180deg, #ffffff 30%, #bbbbbb 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            -webkit-text-stroke: 2px #000;
+            filter: drop-shadow(0px 6px 0px rgba(0,0,0,0.4));
+            pointer-events: none;
+        }
+
+        canvas {
+            display: block;
+            background: #70c5ce;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <h1>Flappy CRASH!</h1>
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// Game Settings & States
+let score = 0;
+let highScore = localStorage.getItem("flappyCrashHighScore") ? parseInt(localStorage.getItem("flappyCrashHighScore")) : 0;
+
+// GLOBAL NETLIFY CLOUD STORAGE API CONFIG 
+const CLOUD_API_URL = "https://api.jsonbin.io/v3/b/669046c8e41b4d34e40fe815"; 
+let worldRecord = 143; 
+
+let gameOver = false;
+let gameStarted = false;
+let spacePressed = false;
+
+// Menu Screen States
+let menuFrameCount = 0;
+let menuBirdYOffset = 0;
+
+let bgScrollX = 0;
+let groundScrollX = 0;
+const groundHeight = 110; 
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    trap.x = canvas.width / 2;
+    trap.width = Math.max(95, canvas.width * 0.08); 
+}
+
+// ==========================================
+// IMAGE ASSETS (LIVE LINKS)
+// ==========================================
+const birdImg = new Image();
+birdImg.src = "https://raw.githubusercontent.com/sourabhv/FlappyBird/master/assets/sprites/yellowbird-midflap.png"; 
+
+const bgImg = new Image();
+bgImg.src = "https://raw.githubusercontent.com/sourabhv/FlappyBird/master/assets/sprites/background-day.png";
+
+const groundImg = new Image();
+groundImg.src = "https://raw.githubusercontent.com/sourabhv/FlappyBird/master/assets/sprites/base.png";
+
+const clouds = [
+    { x: 100, y: 120, scale: 0.7, speed: 0.22 },
+    { x: 450, y: 70, scale: 0.9, speed: 0.14 },
+    { x: 800, y: 160, scale: 0.5, speed: 0.28 }
+];
+
+// The Bird AI
+const bird = {
+    x: -50,
+    y: 300,
+    radius: 18, 
+    width: 50,  
+    height: 35, 
+    speedX: 4.5,
+    speedY: 0,
+    baseGravity: 0.35,
+    gravity: 0.35, 
+    baseJump: -6.5,
+    jump: -6.5,
+    targetY: 300,
+    aiTimer: 0,
+    aiInterval: 30, 
+    
+    reset: function() {
+        this.x = -50;
+        this.y = 200 + Math.random() * (canvas.height - groundHeight - 350); 
+        
+        // INCREMENTAL DIFFICULTY SCALING
+        this.speedX = 4.5 + (score * 0.45); 
+        this.gravity = this.baseGravity + (score * 0.02);
+        this.jump = this.baseJump - (score * 0.05);
+        this.aiInterval = Math.max(10, 30 - (score * 2)); 
+
+        this.speedY = 0;
+        this.targetY = canvas.height / 2;
+    },
+    
+    update: function() {
+        if (!gameStarted || gameOver) return;
+        
+        this.x += this.speedX;
+        this.speedY += this.gravity;
+        
+        this.aiTimer++;
+        if (this.aiTimer > this.aiInterval) {
+            this.targetY = 100 + Math.random() * (canvas.height - groundHeight - 200);
+            this.aiTimer = 0;
+        }
+
+        if (this.y > this.targetY && this.speedY > 0.5) {
+            this.speedY = this.jump;
+        }
+        
+        this.y += this.speedY;
+
+        if (this.y < 50) {
+            this.y = 50;
+            this.speedY = 4; 
+        }
+        if (this.y > canvas.height - groundHeight - this.radius) {
+            this.y = canvas.height - groundHeight - this.radius;
+            this.speedY = this.jump;
+        }
+
+        if (this.x > canvas.width + 50) {
+            gameOver = true;
+            
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem("flappyCrashHighScore", highScore);
+            }
+            
+            if (score > worldRecord) {
+                worldRecord = score;
+                updateGlobalWorldRecord(worldRecord); 
+            }
+        }
+    },
+    
+    draw: function() {
+        let drawY = this.y;
+        
+        if (!gameStarted) {
+            drawY = (canvas.height / 2) + menuBirdYOffset;
+        }
+
+        if (birdImg.complete && birdImg.naturalWidth !== 0) {
+            ctx.drawImage(birdImg, this.x - this.width / 2, drawY - this.height / 2, this.width, this.height);
+        } else {
+            ctx.fillStyle = "#ffde22";
+            ctx.beginPath();
+            ctx.arc(this.x, drawY, this.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+};
+
+// The Pipes
+const trap = {
+    x: 0, 
+    width: 95, 
+    maxGap: 145,     
+    minGap: 0,
+    currentGap: 145, 
+    slamSpeed: 55,   
+    retractSpeed: 7,
+    isSlamming: false,
+    centerY: 300,
+
+    update: function() {
+        if (!gameStarted) {
+            this.centerY = canvas.height / 2;
+            return;
+        }
+
+        if (!this.isSlamming) {
+            let targetY = Math.min(Math.max(bird.y, 150), canvas.height - groundHeight - 150);
+            let trackingSpeed = 0.14 + (score * 0.005);
+            this.centerY += (targetY - this.centerY) * Math.min(0.25, trackingSpeed); 
+            
+            if (this.currentGap < this.maxGap) {
+                this.currentGap += this.retractSpeed;
+            }
+        } else {
+            this.currentGap -= this.slamSpeed;
+            if (this.currentGap <= this.minGap) {
+                this.currentGap = this.minGap;
+                this.isSlamming = false; 
+            }
+        }
+    },
+
+    drawPipeSprite: function(x, y, width, height, isTop) {
+        ctx.save();
+        ctx.fillStyle = "#73BF2E";
+        ctx.fillRect(x, y, width, height);
+
+        ctx.fillStyle = "#9BE639"; 
+        ctx.fillRect(x + 6, y, Math.max(8, width * 0.12), height);
+
+        ctx.fillStyle = "#528020"; 
+        ctx.fillRect(x + width - Math.max(12, width * 0.18), y, Math.max(12, width * 0.18), height);
+
+        ctx.strokeStyle = "#538221";
+        ctx.lineWidth = 5;
+        ctx.strokeRect(x, y, width, height);
+
+        let lipHeight = 32;
+        let lipWidthOffset = 6;
+        let lipY = isTop ? (y + height - lipHeight) : y;
+
+        ctx.fillStyle = "#73BF2E";
+        ctx.fillRect(x - lipWidthOffset, lipY, width + (lipWidthOffset * 2), lipHeight);
+
+        ctx.fillStyle = "#9BE639"; 
+        ctx.fillRect(x - lipWidthOffset + 6, lipY, Math.max(8, width * 0.12), lipHeight);
+
+        ctx.fillStyle = "#528020"; 
+        ctx.fillRect(x + width + lipWidthOffset - Math.max(12, width * 0.18), lipY, Math.max(12, width * 0.18), lipHeight);
+
+        ctx.strokeRect(x - lipWidthOffset, lipY, width + (lipWidthOffset * 2), lipHeight);
+        ctx.restore();
+    },
+
+    draw: function() {
+        let topPipeBottomEdge = this.centerY - (this.currentGap / 2);
+        let bottomPipeTopEdge = this.centerY + (this.currentGap / 2);
+
+        this.drawPipeSprite(this.x - this.width / 2, -50, this.width, topPipeBottomEdge + 50, true);
+        this.drawPipeSprite(this.x - this.width / 2, bottomPipeTopEdge, this.width, canvas.height - bottomPipeTopEdge, false);
+    },
+
+    slam: function() {
+        if (!this.isSlamming && this.currentGap >= this.maxGap - 15) {
+            this.isSlamming = true;
+        }
+    }
+};
+
+async function fetchGlobalWorldRecord() {
+    try {
+        const response = await fetch(`${CLOUD_API_URL}/latest`, {
+            headers: { "X-Bin-Meta": "false" }
+        });
+        if (response.ok) {
+            const data = await response.json();
+            if (data && data.wr) {
+                worldRecord = parseInt(data.wr);
+            }
+        }
+    } catch (err) {
+        console.log("Cloud status: Offline.");
+    }
+}
+
+async function updateGlobalWorldRecord(newRecord) {
+    try {
+        await fetch(CLOUD_API_URL, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ wr: newRecord })
+        });
+    } catch (err) {
+        console.error("Failed to push score to the cloud:", err);
+    }
+}
+
+function checkCollision() {
+    let topPipeBottomEdge = trap.centerY - (trap.currentGap / 2);
+    let bottomPipeTopEdge = trap.centerY + (trap.currentGap / 2);
+
+    if (bird.x + bird.radius > trap.x - trap.width/2 && bird.x - bird.radius < trap.x + trap.width/2) {
+        if (trap.isSlamming) {
+            if (bird.y - bird.radius <= topPipeBottomEdge || bird.y + bird.radius >= bottomPipeTopEdge) {
+                score++;
+                bird.reset();
+            }
+        }
+    }
+}
+
+function drawBackground() {
+    if (bgImg.complete && bgImg.naturalWidth !== 0) {
+        let bgWidth = canvas.height * (bgImg.width / bgImg.height);
+        for (let i = 0; i < Math.ceil(canvas.width / bgWidth) + 1; i++) {
+            ctx.drawImage(bgImg, (i * bgWidth) - bgScrollX, 0, bgWidth, canvas.height);
+        }
+        if (gameStarted && !gameOver) {
+            bgScrollX += 0.4;
+            if (bgScrollX >= bgWidth) bgScrollX = 0;
+        }
+    }
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+    clouds.forEach(cloud => {
+        ctx.beginPath();
+        ctx.arc(cloud.x, cloud.y, 25 * cloud.scale, 0, Math.PI * 2);
+        ctx.arc(cloud.x + 20 * cloud.scale, cloud.y - 12 * cloud.scale, 32 * cloud.scale, 0, Math.PI * 2);
+        ctx.arc(cloud.x + 45 * cloud.scale, cloud.y, 25 * cloud.scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (gameStarted && !gameOver) {
+            cloud.x -= cloud.speed;
+            if (cloud.x < -100) cloud.x = canvas.width + 100;
+        }
+    });
+}
+
+function drawGround() {
+    if (groundImg.complete && groundImg.naturalWidth !== 0) {
+        let tileWidth = groundImg.width * (groundHeight / groundImg.height);
+        for (let i = 0; i < Math.ceil(canvas.width / tileWidth) + 1; i++) {
+            ctx.drawImage(groundImg, (i * tileWidth) - groundScrollX, canvas.height - groundHeight, tileWidth, groundHeight);
+        }
+        if (gameStarted && !gameOver) {
+            groundScrollX += 4; 
+            if (groundScrollX >= tileWidth) groundScrollX = 0;
+        }
+    } else {
+        ctx.fillStyle = "#ded895";
+        ctx.fillRect(0, canvas.height - groundHeight, canvas.width, groundHeight);
+    }
+}
+
+function drawArcadeText(text, x, y, fontSize, align, color, strokeColor = "#000", strokeWidth = 5) {
+    ctx.save();
+    ctx.font = "900 " + fontSize + "px 'Montserrat', sans-serif";
+    ctx.textAlign = align;
+    
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.fillText(text, x, y + 4);
+
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = strokeWidth;
+    ctx.lineJoin = "miter";
+    ctx.miterLimit = 2;
+    ctx.strokeText(text, x, y);
+    
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+}
+
+function startGameAction() {
+    gameStarted = true;
+    gameOver = false;
+    score = 0;
+    bird.reset();
+    bird.x = 40; 
+}
+
+window.addEventListener("keydown", function(e) {
+    if (e.code === "Space") {
+        e.preventDefault();
+        if (spacePressed) return; 
+        spacePressed = true;
+
+        if (!gameStarted) {
+            startGameAction();
+            return;
+        }
+        if (gameOver) {
+            score = 0;
+            gameOver = false;
+            bird.reset();
+            fetchGlobalWorldRecord();
+            return;
+        }
+        trap.slam();
+    }
+});
+
+window.addEventListener("keyup", function(e) {
+    if (e.code === "Space") {
+        spacePressed = false;
+    }
+});
+
+window.addEventListener("touchstart", function(e) {
+    e.preventDefault();
+    if (!gameStarted) {
+        startGameAction();
+        return;
+    }
+    if (gameOver) {
+        score = 0;
+        gameOver = false;
+        bird.reset();
+        fetchGlobalWorldRecord();
+        return;
+    }
+    trap.slam();
+}, { passive: false });
+
+window.addEventListener("resize", resizeCanvas);
+
+fetchGlobalWorldRecord();
+resizeCanvas();
+bird.reset();
+
+// Main Loop
+function loop() {
+    menuFrameCount++;
+    menuBirdYOffset = Math.sin(menuFrameCount * 0.07) * 20;
+
+    ctx.fillStyle = "#70c5ce";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    drawBackground(); 
+    
+    bird.update();
+    trap.update();
+    
+    if (gameStarted && !gameOver) {
+        checkCollision();
+    }
+
+    trap.draw();      
+    bird.draw();      
+    drawGround();     
+
+    let panelFontSize = Math.max(14, canvas.height * 0.024);
+    let rightOffset = canvas.width - 25;
+    let panelTopY = canvas.height * 0.13;
+    let lineSpacing = panelFontSize * 1.25;
+
+    drawArcadeText("BEST: " + highScore, rightOffset, panelTopY, panelFontSize, "right", "#FFDE22", "#000", 4);
+    drawArcadeText("WR: " + worldRecord, rightOffset, panelTopY + lineSpacing, panelFontSize, "right", "#FF3232", "#000", 4);
+
+    if (!gameStarted) {
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let opacityPulse = Math.abs(Math.sin(menuFrameCount * 0.05));
+        let startSize = Math.max(22, canvas.height * 0.035);
+        
+        ctx.save();
+        ctx.globalAlpha = opacityPulse;
+        drawArcadeText("PRESS SPACE OR TOUCH TO START", canvas.width / 2, canvas.height / 2 + 100, startSize, "center", "#ffffff", "#000", 5);
+        ctx.restore();
+
+        let subSize = Math.max(13, canvas.height * 0.022);
+        drawArcadeText("SLAM THE PIPES TO CRUSH THE BIRD", canvas.width / 2, canvas.height / 2 + 145, subSize, "center", "#FFDE22", "#000", 4);
+    } else if (!gameOver) {
+        let scoreSize = Math.max(45, canvas.height * 0.08);
+        drawArcadeText(score, canvas.width / 2, canvas.height * 0.22, scoreSize, "center", "#ffffff");
+    }
+
+    if (gameOver) {
+        ctx.fillStyle = "rgba(230,50,50,0.55)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        let goSize = Math.max(28, canvas.height * 0.05);
+        let rstSize = Math.max(16, canvas.height * 0.028);
+        drawArcadeText("THE BIRD ESCAPED", canvas.width / 2, canvas.height / 2 - 20, goSize, "center", "#ffffff");
+        drawArcadeText("CLICK OR PRESS SPACE TO RESET", canvas.width / 2, canvas.height / 2 + 40, rstSize, "center", "#ffffff");
+    }
+
+    requestAnimationFrame(loop);
+}
+
+document.fonts.ready.then(() => {
+    loop();
+});
+</script>
+
+</body>
+</html>
